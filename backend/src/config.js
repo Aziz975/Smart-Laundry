@@ -14,6 +14,7 @@ const env = z.object({
   DB_USER: z.string(),
   DB_PASSWORD: z.string(),
   DB_SSL: z.enum(['true', 'false']).default('false'),
+  DB_SSL_CA: z.string().default(''), // PEM text, for providers that sign with their own authority
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters')
     .refine((v) => !v.startsWith('change-me'), 'must be changed from the example value'),
   JWT_EXPIRES_IN: z.string().default('15m'),
@@ -46,7 +47,7 @@ export const config = {
   db: {
     host: e.DB_HOST, port: e.DB_PORT, database: e.DB_NAME, user: e.DB_USER, password: e.DB_PASSWORD,
     // MySQL 8 needs either TLS or a key exchange that is only safe on the same machine.
-    ...(e.DB_SSL === 'true' ? { ssl: {} } : { allowPublicKeyRetrieval: loopback }),
+    ...(e.DB_SSL === 'true' ? { ssl: e.DB_SSL_CA ? { ca: e.DB_SSL_CA.replace(/\\n/g, '\n') } : {} } : { allowPublicKeyRetrieval: loopback }),
   },
   jwtSecret: e.JWT_SECRET,
   jwtExpiresIn: e.JWT_EXPIRES_IN,

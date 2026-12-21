@@ -1,0 +1,25 @@
+# Render blueprint for the API. Values marked sync: false are asked for in the Render dashboard.
+services:
+  - type: web
+    name: smart-laundry-api
+    runtime: node
+    plan: free
+    region: singapore # closest to India; choose a database region near it
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run migrate && node src/server.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NODE_ENV, value: production }
+      - { key: DB_HOST, sync: false }
+      - { key: DB_PORT, sync: false }
+      - { key: DB_USER, sync: false }
+      - { key: DB_PASSWORD, sync: false }
+      - { key: DB_NAME, value: smart_laundry }
+      - { key: DB_SSL, value: "true" }
+      - { key: DB_SSL_CA, sync: false }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: CLIENT_ORIGIN, sync: false }
+      - { key: TRUST_PROXY, value: "2" }
+      - { key: PAYMENT_PROVIDER, value: none }

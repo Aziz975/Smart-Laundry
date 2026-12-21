@@ -8,7 +8,9 @@ export const pool = mysql.createPool({
   decimalNumbers: true,
   charset: 'utf8mb4',
 });
-pool.pool.on('connection', (c) => c.query("SET time_zone = '+00:00'"));
+/** Hosted providers change these defaults (Aiven uses ANSI mode), so every connection sets its own. */
+export const SESSION = "SET time_zone = '+00:00', sql_mode = 'STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'";
+pool.pool.on('connection', (c) => c.query(SESSION));
 
 const wrap = (conn) => ({
   /** Runs a parameterised query. Returns rows, or the result header for writes. */

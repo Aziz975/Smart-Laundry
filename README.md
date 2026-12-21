@@ -52,7 +52,21 @@ Each browser tab keeps its own role, so you can open all three side by side.
 
 Allocation weights, time limits, search distance, rider pay and location retention are all on the admin **Settings** page.
 
-## Put it on a server
+## Deploy to Vercel, Render and hosted MySQL
+
+The web app runs on Vercel, the API on Render (`render.yaml`) and the data on any MySQL 8 host, such as Aiven.
+
+1. **Database.** Create a MySQL 8 service. Note its host, port, user, password and CA certificate.
+2. **API.** In Render choose New > Blueprint and pick this repository. Fill in the `DB_` values and set `CLIENT_ORIGIN` to the
+   Vercel address, for example `https://smart-laundry.vercel.app` with no slash at the end. Tables are created on first start.
+3. **Web app.** If Render gave the API an address other than `https://smart-laundry-api.onrender.com`, change it in both places in
+   `frontend/vercel.json` and push. Then import the repository in Vercel with **Root Directory** set to `frontend`.
+4. **First admin.** Run `npm run create-admin` from `backend` on your computer, with the `DB_` values of the hosted database set.
+
+Vercel forwards `/api` to Render, so the sign-in cookie belongs to the web app's own address. Live updates connect to Render directly.
+Free Render services sleep when idle: the first visit is slow, and rider allocation pauses until someone opens the app.
+
+## Put it on your own server
 
 1. Install Node.js, MySQL 8, Nginx, PM2 and Certbot. Copy the project to `/var/www/laundry`.
 2. Create the database and its user. Use your own password:

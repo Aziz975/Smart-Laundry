@@ -202,20 +202,20 @@ export async function orderDetail(orderId, user) {
 export const orderHistory = (orderId) => db.q(
   `SELECT h.status, h.note, h.created_at AS createdAt, COALESCE(u.name, 'System') AS actor, COALESCE(r.name, 'system') AS actorRole
      FROM order_status_history h LEFT JOIN users u ON u.id = h.actor_id LEFT JOIN roles r ON r.id = u.role_id
-    WHERE h.order_id = ? ORDER BY h.id`, [orderId]);
+    WHERE h.order_id = ? ORDER BY h.created_at, h.id`, [orderId]);
 
 export async function cancelOrder(orderId, user, reason) {
   await authorise(orderId, user);
   const { riders, clientUserId, orderNo } = await tx(async (t) => {
     const o = await t.one(
       `SELECT o.status, o.order_no AS orderNo, o.promo_code_id AS promoId, c.user_id AS clientUserId
-         FROM orders o JOIN client_profiles c ON c.id = o.client_id WHERE o.id = ? FOR UPDATE OF o`, [orderId]);
+         FROM orders o JOIN client_profiles c ON c.id = o.client_id WHERE o.id = ? FOR UPDATE`, [orderId]);
     if (!['placed', 'confirmed', 'rider_assigned'].includes(o.status)) {
       throw conflict(o.status === 'cancelled' ? 'This order is already cancelled' : 'An order cannot be cancelled after pickup');
     }
     const open = await t.q(
       `SELECT a.id, a.rider_id AS riderId, r.user_id AS userId FROM order_assignments a JOIN rider_profiles r ON r.id = a.rider_id
-        WHERE a.order_id = ? AND a.status IN ('offered','accepted') FOR UPDATE OF a`, [orderId]);
+        WHERE a.order_id = ? AND a.status IN ('offered','accepted') FOR UPDATE`, [orderId]);
     if (open.length) await t.q("UPDATE order_assignments SET status = 'cancelled' WHERE id IN (?)", [open.map((a) => a.id)]);
     await t.q("UPDATE orders SET status = 'cancelled', dispatch_state = 'none' WHERE id = ?", [orderId]);
     if (o.promoId) await t.q('UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ? AND used_count > 0', [o.promoId]);
@@ -272,7 +272,7 @@ export async function advanceOrder(orderId, user, { status, otp: code, cashColle
   const outcome = await tx(async (t) => {
     const o = await t.one(
       `SELECT o.status, o.order_no AS orderNo, o.pickup_otp, o.delivery_otp, o.otp_failures AS failures, c.user_id AS clientUserId
-         FROM orders o JOIN client_profiles c ON c.id = o.client_id WHERE o.id = ? FOR UPDATE OF o`, [orderId]);
+         FROM orders o JOIN client_profiles c ON c.id = o.client_id WHERE o.id = ? FOR UPDATE`, [orderId]);
     if (o.status !== step.from) throw conflict(`This order is "${words(o.status)}", so it cannot move to "${words(status)}"`);
     let job = null;
     if (step.leg) {

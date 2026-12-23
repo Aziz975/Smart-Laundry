@@ -29,7 +29,8 @@ const loadOrder = (id) => db.one(`
     JOIN addresses a ON a.id = IF(o.status = 'ready', o.delivery_address_id, o.pickup_address_id)
    WHERE o.id = ?`, [id]);
 
-/** Riders that pass every check in SRS 11.2, nearest first. busy = has another offer pending. */
+/** Riders that pass every check in SRS 11.2, nearest first. busy = has another offer pending.
+ * Zone distance is plain haversine SQL: TiDB, a common hosted MySQL, has no spatial functions. */
 async function eligibleRiders(order, leg, target, settings, radiusKm) {
   const riders = await db.q(`
     SELECT rp.id, rp.user_id AS userId, u.name, rp.capacity_kg AS capacityKg, rp.max_jobs AS maxJobs,
@@ -46,10 +47,12 @@ async function eligibleRiders(order, leg, target, settings, radiusKm) {
        AND rp.last_location_at > NOW(3) - INTERVAL ? SECOND
        AND EXISTS (SELECT 1 FROM rider_zones rz JOIN service_zones z ON z.id = rz.zone_id AND z.active = 1
                     WHERE rz.rider_id = rp.id
-                      AND ST_Distance_Sphere(POINT(z.center_lng, z.center_lat), POINT(?, ?)) <= z.radius_km * 1000)
+                      AND 12742 * ASIN(LEAST(1, SQRT(POW(SIN(RADIANS(z.center_lat - ?) / 2), 2)
+                          + COS(RADIANS(z.center_lat)) * COS(RADIANS(?)) * POW(SIN(RADIANS(z.center_lng - ?) / 2), 2))))
+                          <= z.radius_km)
        AND NOT EXISTS (SELECT 1 FROM order_assignments t
                         WHERE t.rider_id = rp.id AND t.order_id = ? AND t.leg = ? AND t.round = ?)`,
-  [settings.freshLocationSec, order.lng, order.lat, order.id, leg, order.round]);
+  [settings.freshLocationSec, order.lat, order.lat, order.lng, order.id, leg, order.round]);
   if (!riders.length) return [];
 
   const { weekday, time } = businessTime();

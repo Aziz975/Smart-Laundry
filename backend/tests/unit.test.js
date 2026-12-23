@@ -50,3 +50,28 @@ test('OSRM durations are used, and failures fall back to straight-line time', as
   fail = true;
   assert.deepEqual(await roadEtas(origins, dest, maps), origins.map((o) => estimateMinutes(o, dest)));
 });
+
+test('an unreachable database gives 503 with a plain message, other faults 500', async () => {
+  process.env.NODE_ENV = 'test';
+  const { errorHandler } = await import('../src/middleware/index.js');
+  const send = (err) => {
+    const res = { status(s) { this.code = s; return this; }, json(b) { this.body = b; return this; } };
+    errorHandler(err, { log: { error() {} } }, res);
+    return [res.code, res.body.error.message];
+  };
+  assert.equal(send(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))[0], 503);
+  assert.equal(send(new Error('Pool is closed.'))[0], 503);
+  assert.match(send(new Error('Pool is closed.'))[1], /temporarily unavailable/);
+  assert.deepEqual(send(new TypeError('x is undefined')), [500, 'Something went wrong on our side. Please try again.']);
+});
+
+test('SQL avoids MySQL-only features that TiDB rejects', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/services/', import.meta.url);
+  const routes = new URL('../src/routes/', import.meta.url);
+  const files = [...readdirSync(dir).map((f) => new URL(f, dir)), ...readdirSync(routes).map((f) => new URL(f, routes))];
+  for (const f of files) {
+    const sql = readFileSync(f, 'utf8');
+    assert.doesNotMatch(sql, /FOR UPDATE OF|FOR SHARE OF|ST_[A-Z]\w*\(|POINT\(|SKIP LOCKED|NOWAIT/, f.pathname);
+  }
+});

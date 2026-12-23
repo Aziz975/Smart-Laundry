@@ -64,3 +64,14 @@ test('an unreachable database gives 503 with a plain message, other faults 500',
   assert.match(send(new Error('Pool is closed.'))[1], /temporarily unavailable/);
   assert.deepEqual(send(new TypeError('x is undefined')), [500, 'Something went wrong on our side. Please try again.']);
 });
+
+test('SQL avoids MySQL-only features that TiDB rejects', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/services/', import.meta.url);
+  const routes = new URL('../src/routes/', import.meta.url);
+  const files = [...readdirSync(dir).map((f) => new URL(f, dir)), ...readdirSync(routes).map((f) => new URL(f, routes))];
+  for (const f of files) {
+    const sql = readFileSync(f, 'utf8');
+    assert.doesNotMatch(sql, /FOR UPDATE OF|FOR SHARE OF|ST_[A-Z]\w*\(|POINT\(|SKIP LOCKED|NOWAIT/, f.pathname);
+  }
+});

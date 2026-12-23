@@ -38,12 +38,22 @@ const limiter = (windowMs, limit) => rateLimit({
 export const authLimiter = () => limiter(15 * 60000, 20);
 export const apiLimiter = () => limiter(60000, 600);
 
+// Errors that mean the database cannot be reached, rather than a fault in this request.
+const DB_DOWN = new Set(['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNRESET', 'PROTOCOL_CONNECTION_LOST',
+  'ER_ACCESS_DENIED_ERROR', 'ER_BAD_DB_ERROR', 'ER_CON_COUNT_ERROR', 'ER_SERVER_SHUTDOWN']);
+export const isDbDown = (err) => DB_DOWN.has(err?.code) || err?.message === 'Pool is closed.';
+
 export function errorHandler(err, req, res, _next) {
   const badBody = err.type?.startsWith('entity.') || err.type === 'encoding.unsupported';
-  const status = err instanceof HttpError || badBody ? err.status : 500;
-  if (status >= 500) (req.log ?? logger).error({ err }, 'Request failed');
+  const dbDown = !(err instanceof HttpError) && isDbDown(err);
+  let status = 500;
+  if (err instanceof HttpError || badBody) status = err.status;
+  else if (dbDown) status = 503;
+  if (dbDown) (req.log ?? logger).error(`Database unreachable (${err.code ?? err.message}). Start it with: npm run db:start`);
+  else if (status >= 500) (req.log ?? logger).error({ err }, 'Request failed');
   let message = 'Something went wrong on our side. Please try again.';
   if (err instanceof HttpError) message = err.message;
   else if (badBody) message = 'The request body could not be read';
+  else if (dbDown) message = 'The service is temporarily unavailable. Please try again in a moment.';
   res.status(status).json({ error: { message, ...(err.fields && { fields: err.fields }) } });
 }

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { config } from './config.js';
-import { pool } from './db.js';
+import { db, pool } from './db.js';
 import { startDispatcher, stopDispatcher } from './services/allocation.js';
 import { purgeOldData } from './services/tracking.js';
 import { attachSockets } from './sockets.js';
@@ -19,9 +19,24 @@ server.on('error', (err) => {
 });
 server.listen(config.port, () => {
   logger.info(`API listening on http://localhost:${config.port}`);
-  startDispatcher();
-  purge();
+  waitForDatabase();
 });
+
+/** Starts background work once the database answers. Until then requests get a 503, not a crash. */
+async function waitForDatabase() {
+  for (let warned = false; !stopping; warned = true) {
+    try {
+      await db.one('SELECT 1');
+      if (warned) logger.info('Database reachable again');
+      startDispatcher();
+      purge();
+      return;
+    } catch (err) {
+      if (!warned) logger.error(`Cannot reach the database (${err.code ?? err.message}). Start it with "npm run db:start" from the project folder, or check backend/.env. Retrying every 5 seconds.`);
+      await new Promise((r) => { setTimeout(r, 5000); });
+    }
+  }
+}
 
 let stopping = false;
 async function shutdown() {
@@ -29,8 +44,12 @@ async function shutdown() {
   stopping = true;
   setTimeout(() => process.exit(1), 10000).unref();
   clearInterval(daily);
+  // Stop taking requests and let the ones in progress finish before the database pool closes.
+  const drained = new Promise((resolve) => { server.close(resolve); });
+  server.closeIdleConnections();
   await stopDispatcher().catch(() => {});
-  await io.close();
+  io.close();
+  await drained;
   await pool.end();
   process.exit(0);
 }
